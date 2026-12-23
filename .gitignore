@@ -1,0 +1,5 @@
+/target/
+/releaseguard-report/
+*.AppImage
+*.squashfs
+*.pkg.tar.zst

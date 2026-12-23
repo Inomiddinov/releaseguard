@@ -1,0 +1,56 @@
+name: ReleaseGuard AppImage gate
+description: Static GLIBC compatibility report for Linux release artifacts
+inputs:
+  artifact:
+    description: Path to a type-2 AppImage, ELF file, or extracted directory
+    required: true
+  max-glibc:
+    description: Maximum permitted GLIBC version (default Ubuntu 22.04 baseline)
+    default: '2.35'
+  report-dir:
+    description: Directory to receive JSON and Markdown reports
+    default: releaseguard-report
+outputs:
+  report-dir:
+    description: Absolute path to the report directory
+    value: ${{ steps.scan.outputs.report-dir }}
+runs:
+  using: composite
+  steps:
+    - name: Build scanner from locked dependencies
+      shell: bash
+      env:
+        CARGO_TARGET_DIR: ${{ runner.temp }}/releaseguard-target
+      run: cargo build --release --locked --manifest-path "$GITHUB_ACTION_PATH/Cargo.toml"
+    - id: scan
+      name: Create compatibility report and enforce the gate
+      shell: bash
+      env:
+        RG_INPUT: ${{ inputs.artifact }}
+        RG_BASELINE: ${{ inputs.max-glibc }}
+        RG_REPORT_DIR: ${{ inputs.report-dir }}
+        CARGO_TARGET_DIR: ${{ runner.temp }}/releaseguard-target
+      run: |
+        set -euo pipefail
+        mkdir -p -- "$RG_REPORT_DIR"
+        output_dir=$(realpath -- "$RG_REPORT_DIR")
+        if [[ "$output_dir" == *$'\n'* || "$output_dir" == *$'\r'* ]]; then exit 2; fi
+        tmp=$(mktemp -d)
+        trap 'rm -rf -- "$tmp"' EXIT
+        bin="$CARGO_TARGET_DIR/release/releaseguard"
+        status=0
+        "$bin" scan --format json --max-glibc "$RG_BASELINE" --output "$tmp/report.json" -- "$RG_INPUT" || status=$?
+        if [ -f "$tmp/report.json" ]; then
+          render_status=0
+          "$bin" report "$tmp/report.json" --format markdown --output "$tmp/report.md" || render_status=$?
+          if [ ! -f "$tmp/report.md" ] || [ "$status" != "$render_status" ]; then
+            echo 'Report generation failed' >&2; exit 2
+          fi
+          cp -- "$tmp/report.json" "$tmp/report.md" "$output_dir/"
+          cat "$tmp/report.md" >> "$GITHUB_STEP_SUMMARY"
+          printf 'report-dir=%s\n' "$output_dir" >> "$GITHUB_OUTPUT"
+        else
+          echo 'Static parser did not produce a report' >> "$GITHUB_STEP_SUMMARY"
+          exit 2
+        fi
+        exit "$status"

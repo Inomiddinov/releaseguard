@@ -1,0 +1,31 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config liblzma-dev
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: Create harmless ELF fixture
+        run: printf 'int main(void) { return 0; }\n' | cc -x c - -o /tmp/releaseguard-fixture
+      - uses: ./
+        with:
+          artifact: /tmp/releaseguard-fixture
+          max-glibc: '2.39'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fixture-report-${{ matrix.os }}
+          path: releaseguard-report/
+          if-no-files-found: error

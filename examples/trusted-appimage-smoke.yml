@@ -1,0 +1,11 @@
+# Example for a disposable Ubuntu 22.04 runner after you build a TRUSTED package.
+# Do not execute arbitrary third-party artifacts. No secret or private data should be present.
+# Add these steps to a maintainer-controlled job, not a pull_request_target job.
+- name: Install GUI test tools
+  run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth xdotool dbus-x11
+- name: Smoke-test trusted AppImage, offline
+  env:
+    TRUSTED_APPIMAGE: dist-packages/appimage/MyApp.AppImage
+    EXPECTED_TITLE: My App
+  run: |
+    sudo unshare --net -- runuser -u "$(id -un)" -- xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- bash scripts/offline-window-smoke.sh "$TRUSTED_APPIMAGE" "$EXPECTED_TITLE" "$RUNNER_TEMP/window.log"
